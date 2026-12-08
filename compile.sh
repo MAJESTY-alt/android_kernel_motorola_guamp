@@ -1,14 +1,11 @@
 
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 DEVICE="${1:-guamp}"
 ROOT_MANAGER="${ROOT_MANAGER:-none}"
 
-UPLD="${UPLD:-1}"
-UPLD_PROV="https://oshi.at"
-UPLD_PROV2="https://transfer.sh"
-
+# Validate selections
 case "$DEVICE" in
     guamp|cebu) ;;
     *)
@@ -19,164 +16,204 @@ esac
 
 case "$ROOT_MANAGER" in
     none|sukisu-nova|finasu) ;;
-    lazesu)
-        echo "[ERROR] LazeSU integration is not verified yet."
-        exit 1
-        ;;
     *)
-        echo "[ERROR] Unknown root manager: $ROOT_MANAGER"
+        echo "[ERROR] Unsupported root manager: $ROOT_MANAGER"
         exit 1
         ;;
 esac
 
-echo "[+] Device: $DEVICE"
-echo "[+] Root: $ROOT_MANAGER"
+ROOT_DIR="$(pwd)"
+OUT_DIR="$ROOT_DIR/out"
 
+echo "======================================"
+echo " SunBurn Kernel Builder"
+echo " Device:       $DEVICE"
+echo " Root manager: $ROOT_MANAGER"
+echo "======================================"
+
+# Install build dependencies
 sudo apt-get update
-sudo apt-get install -y ccache curl git zip
+sudo apt-get install -y \
+    bc bison build-essential ccache curl flex \
+    git libssl-dev libelf-dev lz4 make \
+    python3 zip unzip
 
 # Toolchains
 mkdir -p clang
 
-curl -Lsq \
-"https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902.tar.gz" \
-| tar -xzf - -C clang
+if [ ! -x clang/bin/clang ]; then
+    curl -L --fail \
+      https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902.tar.gz \
+      -o clang.tar.gz
 
-git clone --depth=1 \
--b android11-release \
-https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
-binutils
-
-git clone --depth=1 \
--b android11-release \
-https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 \
-binutils-32
-
-export PATH="$(pwd)/clang/bin:$(pwd)/binutils/bin:$(pwd)/binutils-32/bin:$PATH"
-
-# AnyKernel3
-git clone --depth=1 \
--b "sunburn-$DEVICE" \
-https://github.com/100Daisy/AnyKernel3
-
-# Clean output
-rm -rf out
-mkdir -p out
-
-# Device configuration
-make "vendor/sunburn-${DEVICE}_defconfig" \
-    ARCH=arm64 \
-    O=out \
-    CC=clang
-
-# Root integration
-case "$ROOT_MANAGER" in
-    none)
-        echo "[+] Building without built-in root"
-        ;;
-
-    sukisu-nova)
-        echo "[+] Integrating SukiSU Nova"
-
-        curl -LSs \
-        "https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/raw/branch/main/kernel/setup.sh" \
-        | bash -s builtin-new
-
-        scripts/config --file out/.config --enable KSU
-        scripts/config --file out/.config --enable KPROBES
-        scripts/config --file out/.config --enable EXT4_FS
-        ;;
-
-    finasu)
-        echo "[+] Integrating FinaSU"
-
-        git clone --depth=1 -b "${FINASU_REF:-dev}" \
-        https://github.com/LyraVoid/FinaSU.git FinaSU
-
-        ./FinaSU/kernel/setup.sh --dir "$(pwd)/FinaSU"
-
-        scripts/config --file out/.config --enable KSU
-        scripts/config --file out/.config --enable KPROBES
-        scripts/config --file out/.config --enable KALLSYMS_ALL
-        scripts/config --file out/.config --enable EXT4_FS
-        scripts/config --file out/.config --enable HEADERS_INSTALL
-        ;;
-esac
-
-# Reconcile configuration
-make -j"$(nproc --all)" \
-    O=out \
-    ARCH=arm64 \
-    CC=clang \
-    olddefconfig
-
-if [ "$ROOT_MANAGER" != "none" ]; then
-    if ! grep -q '^CONFIG_KSU=y$' out/.config; then
-        echo "[ERROR] CONFIG_KSU=y was not enabled"
-        exit 1
-    fi
+    tar -xzf clang.tar.gz -C clang
+    rm clang.tar.gz
 fi
 
-# Build
+if [ ! -d binutils ]; then
+    git clone --depth=1 -b android11-release \
+      https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
+      binutils
+fi
+
+if [ ! -d binutils-32 ]; then
+    git clone --depth=1 -b android11-release \
+      https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 \
+      binutils-32
+fi
+
+export PATH="$ROOT_DIR/clang/bin:$ROOT_DIR/binutils/bin:$ROOT_DIR/binutils-32/bin:$PATH"
+
+# AnyKernel3
+if [ ! -d AnyKernel3 ]; then
+    git clone --depth=1 -b "sunburn-$DEVICE" \
+      https://github.com/100Daisy/AnyKernel3
+fi
+
+# Clean previous build output
+rm -rf "$OUT_DIR"
+mkdir -p "$OUT_DIR"
+
+# --------------------------------------------------
+# ROOT MANAGER INTEGRATION
+# --------------------------------------------------
+
+setup_root_manager() {
+    echo "[ROOT] Selected: $ROOT_MANAGER"
+
+    case "$ROOT_MANAGER" in
+
+        none)
+            echo "[ROOT] Building without built-in root."
+            ;;
+
+        sukisu-nova)
+            echo "[ROOT] Integrating SukiSU Nova..."
+
+            curl -L --fail \
+              https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh \
+              -o /tmp/sukisu-setup.sh
+
+            chmod +x /tmp/sukisu-setup.sh
+
+            # The upstream setup script handles its own source checkout
+            sh /tmp/sukisu-setup.sh
+
+            ;;
+
+        finasu)
+            echo "[ROOT] Integrating FinaSU..."
+
+            git clone --depth=1 -b dev \
+              https://github.com/LyraVoid/FinaSU.git \
+              "$ROOT_DIR/FinaSU"
+
+            sh "$ROOT_DIR/FinaSU/kernel/setup.sh" \
+              --dir "$ROOT_DIR/FinaSU"
+
+            ;;
+    esac
+}
+
+# --------------------------------------------------
+# CONFIGURATION
+# --------------------------------------------------
+
+echo "[CONFIG] Loading vendor/sunburn-${DEVICE}_defconfig"
+
+make "vendor/sunburn-${DEVICE}_defconfig" \
+    ARCH=arm64 \
+    O="$OUT_DIR" \
+    CC=clang
+
+setup_root_manager
+
+if [ "$ROOT_MANAGER" != "none" ]; then
+    CONFIG_TOOL="$ROOT_DIR/scripts/config"
+
+    if [ ! -x "$CONFIG_TOOL" ]; then
+        echo "[ERROR] scripts/config is missing or not executable."
+        exit 1
+    fi
+
+    echo "[CONFIG] Enabling built-in root options..."
+
+    "$CONFIG_TOOL" --file "$OUT_DIR/.config" --enable KSU
+    "$CONFIG_TOOL" --file "$OUT_DIR/.config" --enable KPROBES
+    "$CONFIG_TOOL" --file "$OUT_DIR/.config" --enable KALLSYMS_ALL
+    "$CONFIG_TOOL" --file "$OUT_DIR/.config" --enable EXT4_FS
+
+    # FinaSU's documented built-in requirements
+    if [ "$ROOT_MANAGER" = "finasu" ]; then
+        "$CONFIG_TOOL" --file "$OUT_DIR/.config" --enable HEADERS_INSTALL
+    fi
+
+    make olddefconfig \
+        ARCH=arm64 \
+        O="$OUT_DIR" \
+        CC=clang
+
+    if ! grep -q '^CONFIG_KSU=y' "$OUT_DIR/.config"; then
+        echo "[ERROR] CONFIG_KSU=y was not accepted by Kconfig."
+        echo "[ERROR] Root integration cannot continue."
+        exit 1
+    fi
+
+    echo "[CONFIG] Built-in root configuration verified."
+fi
+
+# --------------------------------------------------
+# BUILD
+# --------------------------------------------------
+
 build_clang() {
     make -j"$(nproc --all)" \
-        O=out \
+        O="$OUT_DIR" \
         ARCH=arm64 \
         CC=clang \
         HOSTCC=clang \
         CLANG_TRIPLE=aarch64-linux-gnu- \
         CROSS_COMPILE=aarch64-linux-android- \
-        CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-        "$@"
+        CROSS_COMPILE_ARM32=arm-linux-androideabi-
 }
 
-case "$ROOT_MANAGER" in
-    finasu)
-        if [ -n "${KSU_EXPECTED_SIZE:-}" ] && \
-           [ -n "${KSU_EXPECTED_HASH:-}" ]; then
+echo "======================================"
+echo " Starting kernel compilation"
+echo "======================================"
 
-            build_clang \
-                KSU_REQUIRE_PREINIT=1 \
-                KSU_EXPECTED_SIZE="$KSU_EXPECTED_SIZE" \
-                KSU_EXPECTED_HASH="$KSU_EXPECTED_HASH"
-        else
-            echo "[WARNING] FinaSU Manager signature not supplied."
-            echo "[WARNING] Kernel may compile but Manager recognition may fail."
-            build_clang KSU_REQUIRE_PREINIT=1
-        fi
-        ;;
+build_clang
 
-    *)
-        build_clang
-        ;;
-esac
+# --------------------------------------------------
+# PACKAGE
+# --------------------------------------------------
 
-# Package kernel
-FILE="out/arch/arm64/boot/Image.gz-dtb"
+KERNEL_IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz-dtb"
 
-if [ ! -f "$FILE" ]; then
-    echo "[ERROR] Kernel compilation failed"
+if [ ! -f "$KERNEL_IMAGE" ]; then
+    echo "[ERROR] Kernel image was not generated."
     exit 1
 fi
 
-cp "$FILE" AnyKernel3/Image.gz-dtb
+echo "[PACKAGE] Preparing AnyKernel3..."
 
-BUILD_TIME="$(date +%d%m%Y-%H%M)"
+rm -f AnyKernel3/Image.gz-dtb
+cp "$KERNEL_IMAGE" AnyKernel3/Image.gz-dtb
+
+rm -f AnyKernel3/*.zip
+
+BUILD_TIME="$(date +"%d%m%Y-%H%M")"
 KERNEL_NAME="SunBurn-${DEVICE}-${ROOT_MANAGER}-${BUILD_TIME}"
 
-cd AnyKernel3
-zip -r9 "${KERNEL_NAME}.zip" ./*
-cd ..
+(
+    cd AnyKernel3
+    zip -r9 "${KERNEL_NAME}.zip" ./*
+)
 
-KERN_FINAL="$(pwd)/AnyKernel3/${KERNEL_NAME}.zip"
+FINAL_ZIP="$ROOT_DIR/AnyKernel3/${KERNEL_NAME}.zip"
 
-echo "[SUCCESS] Kernel compiled"
-echo "[OUTPUT] $KERN_FINAL"
-
-# Upload
-if [ "$UPLD" = "1" ]; then
-    for URL in "$UPLD_PROV" "$UPLD_PROV2"; do
-        curl --connect-timeout 10 -T "$KERN_FINAL" "$URL" || true
-        echo
-    done
-fi
+echo "======================================"
+echo " BUILD SUCCESS"
+echo "======================================"
+echo "Device:       $DEVICE"
+echo "Root manager: $ROOT_MANAGER"
+echo "Output:       $FINAL_ZIP"
