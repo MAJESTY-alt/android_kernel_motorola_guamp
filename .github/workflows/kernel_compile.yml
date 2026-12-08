@@ -1,57 +1,75 @@
 
-name: Build kernel
+name: SunBurn Kernel Builder
 
 on:
   push:
-
   workflow_dispatch:
     inputs:
       device:
         description: Target device
         type: choice
+        required: true
+        default: guamp
         options:
           - guamp
           - cebu
-        default: guamp
-        required: true
 
       root_manager:
         description: Built-in root manager
         type: choice
+        required: true
+        default: none
         options:
           - none
           - sukisu-nova
           - finasu
-        default: none
-        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  guamp:
+  build-guamp:
+    name: Build guamp
     if: github.event_name == 'push' || inputs.device == 'guamp'
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Build
+      - name: Compile kernel
         env:
-          ROOT_MANAGER: ${{ github.event_name == 'workflow_dispatch' && inputs.root_manager || 'none' }}
+          ROOT_MANAGER: ${{ inputs.root_manager || 'none' }}
         run: |
           chmod +x compile.sh
           ./compile.sh guamp
 
-  cebu:
+      - name: Upload kernel ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SunBurn-guamp-${{ inputs.root_manager || 'none' }}
+          path: AnyKernel3/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  build-cebu:
+    name: Build cebu
     if: github.event_name == 'push' || inputs.device == 'cebu'
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Build
+      - name: Compile kernel
         env:
-          ROOT_MANAGER: ${{ github.event_name == 'workflow_dispatch' && inputs.root_manager || 'none' }}
+          ROOT_MANAGER: ${{ inputs.root_manager || 'none' }}
         run: |
           chmod +x compile.sh
           ./compile.sh cebu
+
+      - name: Upload kernel ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SunBurn-cebu-${{ inputs.root_manager || 'none' }}
+          path: AnyKernel3/*.zip
+          if-no-files-found: error
+          compression-level: 0
