@@ -1,31 +1,57 @@
+
 name: Build kernel
 
 on:
   push:
-
+  workflow_dispatch:
+    inputs:
+      device:
+        name: Device
+        type: choice
+        options:
+          - guamp
+          - cebu
+        default: guamp
+      root_manager:
+        name: Built-in root
+        type: choice
+        options:
+          - none
+          - sukisu-nova
+          - finasu
+          - lazesu
+        default: none
 
 jobs:
-
-  guamp:
+  build:
     runs-on: ubuntu-20.04
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: guamp
+          - device: cebu
 
     steps:
-    - name: Checkout
-      uses: actions/checkout@main
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    - name: Start
-      run: |
-        ./compile.sh guamp
+      - name: Select build configuration
+        id: config
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "device=${{ inputs.device }}" >> "$GITHUB_OUTPUT"
+            echo "root=${{ inputs.root_manager }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "device=${{ matrix.device }}" >> "$GITHUB_OUTPUT"
+            echo "root=none" >> "$GITHUB_OUTPUT"
+          fi
 
-  cebu:
-    runs-on: ubuntu-20.04
+      - name: Build kernel
+        env:
+          ROOT_MANAGER: ${{ steps.config.outputs.root }}
+        run: |
+          chmod +x compile.sh
+          ./compile.sh "${{ steps.config.outputs.device }}"
 
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@main
-
-    - name: Start
-      run: |
-        ./compile.sh cebu
