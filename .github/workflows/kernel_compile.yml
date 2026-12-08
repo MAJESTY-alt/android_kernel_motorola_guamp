@@ -3,55 +3,55 @@ name: Build kernel
 
 on:
   push:
+
   workflow_dispatch:
     inputs:
       device:
-        name: Device
+        description: Target device
         type: choice
         options:
           - guamp
           - cebu
         default: guamp
+        required: true
+
       root_manager:
-        name: Built-in root
+        description: Built-in root manager
         type: choice
         options:
           - none
           - sukisu-nova
           - finasu
-          - lazesu
         default: none
+        required: true
 
 jobs:
-  build:
+  guamp:
+    if: github.event_name == 'push' || inputs.device == 'guamp'
     runs-on: ubuntu-20.04
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - device: guamp
-          - device: cebu
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select build configuration
-        id: config
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "device=${{ inputs.device }}" >> "$GITHUB_OUTPUT"
-            echo "root=${{ inputs.root_manager }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "device=${{ matrix.device }}" >> "$GITHUB_OUTPUT"
-            echo "root=none" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build kernel
+      - name: Build
         env:
-          ROOT_MANAGER: ${{ steps.config.outputs.root }}
+          ROOT_MANAGER: ${{ github.event_name == 'workflow_dispatch' && inputs.root_manager || 'none' }}
         run: |
           chmod +x compile.sh
-          ./compile.sh "${{ steps.config.outputs.device }}"
+          ./compile.sh guamp
 
+  cebu:
+    if: github.event_name == 'push' || inputs.device == 'cebu'
+    runs-on: ubuntu-20.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build
+        env:
+          ROOT_MANAGER: ${{ github.event_name == 'workflow_dispatch' && inputs.root_manager || 'none' }}
+        run: |
+          chmod +x compile.sh
+          ./compile.sh cebu
