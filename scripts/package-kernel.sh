@@ -40,4 +40,4 @@ if ! find "$ARTIFACT_DIR/device-tree" -type f -name '*.dtb' -print -quit | grep 
 fi
 
 echo "Collected Image.gz-dtb, device trees, overlays (if generated), and kernel.config."
-echo "No boot image or flashable package was generated: this repository has no verified guamp boot-image packaging recipe."
+echo "No standalone boot.img is generated; output-specific packaging is handled separately."
