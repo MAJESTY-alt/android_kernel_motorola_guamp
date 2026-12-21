@@ -42,6 +42,21 @@ if [[ ! -x "$CLANG_DIR/bin/clang" ]]; then
   tar -xzf "$CLANG_ARCHIVE" -C "$CLANG_DIR"
 fi
 
+if [[ "${1:-}" == "clang-only" ]]; then
+  export PATH="$CLANG_DIR/bin:$PATH"
+
+  for compiler in clang readelf; do
+    if ! command -v "$compiler" >/dev/null 2>&1; then
+      echo "Required Clang-only executable is missing: $compiler" >&2
+      exit 1
+    fi
+  done
+
+  clang --version
+  echo "Clang-only toolchain setup complete."
+  exit 0
+fi
+
 if [[ ! -x "$ARM64_GCC_DIR/bin/aarch64-linux-android-gcc" ]]; then
   clone_with_retries "$ARM64_GCC_URL" "$GCC_REF" "$ARM64_GCC_DIR"
 fi
