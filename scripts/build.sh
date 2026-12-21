@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT_IMPL="${1:-}"
 BUILD_VARIANT="${2:-standard}"
 BUILD_OUTPUT="${3:-AnyKernel3}"
+CONFIG_ONLY="${CONFIG_ONLY:-0}"
 if [[ "$ROOT_IMPL" == "SukiSU Ultra" ]]; then
   ROOT_IMPL="SukiSU"
 fi
@@ -52,12 +53,33 @@ cleanup_on_exit() {
     fi
   fi
   exit "$status"
+
+if [[ "$CONFIG_ONLY" == "1" ]]; then
+  [[ -s "$ARTIFACT_DIR/kernel.config" ]] || {
+    echo "ERROR: kernel.config was not generated." >&2
+    exit 1
+  }
+
+  echo "=========================================="
+  echo "CONFIGURATION GENERATION SUCCESSFUL"
+  echo "Configuration: $ARTIFACT_DIR/kernel.config"
+  echo "Kernel compilation skipped."
+  echo "=========================================="
+  exit 0
+fi
+
 }
 trap cleanup_on_exit EXIT
 
 echo "Building guamp Linux 4.19 kernel: root=$ROOT_IMPL variant=$BUILD_VARIANT"
 bash "$ROOT_DIR/scripts/configure-kernel.sh" --preflight "$ROOT_IMPL" "$BUILD_VARIANT"
-bash "$ROOT_DIR/scripts/setup-toolchain.sh"
+
+if [[ "$CONFIG_ONLY" == "1" ]]; then
+  bash "$ROOT_DIR/scripts/setup-toolchain.sh" clang-only
+else
+  bash "$ROOT_DIR/scripts/setup-toolchain.sh"
+fi
+
 export PATH="$TOOLCHAIN_DIR/clang/bin:$TOOLCHAIN_DIR/binutils/bin:$TOOLCHAIN_DIR/binutils-32/bin:$PATH"
 
 integration_attempted=1
