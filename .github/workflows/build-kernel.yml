@@ -13,6 +13,15 @@ on:
           - FinaSU
         default: SukiSU Ultra
 
+      build_mode:
+        description: Choose configuration generation or a full kernel build
+        required: true
+        type: choice
+        options:
+          - Full Build
+          - Config Only
+        default: Full Build
+      
       build_variant:
         description: Root implementation build variant
         required: true
@@ -107,20 +116,29 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-guamp-toolchains-
 
+      
       - name: Build kernel
         shell: bash
         run: |
           set -euo pipefail
+          echo "Selected mode: ${{ inputs.build_mode }}"
           echo "Selected root: $ROOT_IMPLEMENTATION"
           echo "Build variant: $BUILD_VARIANT"
-          echo "Requested output: $BUILD_OUTPUT"
+
+          if [[ "${{ inputs.build_mode }}" == "Config Only" ]]; then
+            export CONFIG_ONLY=1
+          else
+            export CONFIG_ONLY=0
+          fi
+
           if [[ -n "$JOBS" ]]; then
             echo "Compiler jobs: $JOBS"
           else
             echo "Compiler jobs: automatic ($(nproc))"
           fi
-          bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT" "$BUILD_OUTPUT"
 
+          bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT" "$BUILD_OUTPUT"
+      
       - name: Write build summary
         if: always()
         shell: bash
@@ -133,6 +151,7 @@ jobs:
             echo "- Requested output: $BUILD_OUTPUT"
             echo "- Compiler jobs: ${JOBS:-automatic ($(nproc))}"
             echo "- Commit: $GITHUB_SHA"
+            echo "- Build mode: ${{ inputs.build_mode }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload kernel artifacts and build log
