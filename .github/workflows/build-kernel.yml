@@ -11,7 +11,7 @@ on:
         options:
           - SukiSU Ultra
           - FinaSU
-        default: SukiSU Ultra
+        default: FinaSU
 
       build_mode:
         description: Choose configuration generation or a full kernel build
