@@ -1,3 +1,4 @@
+
 name: Build guamp kernel
 
 on:
@@ -11,6 +12,7 @@ on:
           - SukiSU Ultra
           - FinaSU
         default: SukiSU Ultra
+
       build_variant:
         description: Root implementation build variant
         required: true
@@ -19,6 +21,7 @@ on:
           - Standard
           - Debug
         default: Standard
+
       build_output:
         description: Requested build output (boot.img requires a verified stock image and is currently disabled)
         required: true
@@ -30,36 +33,113 @@ on:
           - Both
         default: AnyKernel3
 
+      build_jobs:
+        description: Parallel compiler jobs (0 = automatically use all available CPU threads)
+        required: true
+        type: number
+        default: 0
+
+      cache_toolchain:
+        description: Cache downloaded Clang and GCC toolchains between workflow runs
+        required: true
+        type: boolean
+        default: true
+
 permissions:
   contents: read
+
+concurrency:
+  group: guamp-${{ github.ref }}-${{ inputs.root_implementation }}-${{ inputs.build_variant }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: guamp / ${{ inputs.root_implementation }} / ${{ inputs.build_variant }} / ${{ inputs.build_output }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 240
+
     env:
       ROOT_IMPLEMENTATION: ${{ inputs.root_implementation == 'SukiSU Ultra' && 'SukiSU' || inputs.root_implementation }}
       BUILD_VARIANT: ${{ inputs.build_variant }}
       BUILD_OUTPUT: ${{ inputs.build_output }}
+      JOBS: ${{ inputs.build_jobs > 0 && inputs.build_jobs || '' }}
+
     steps:
       - name: Check out kernel source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show runner resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "CPU threads: $(nproc)"
+          echo "Memory:"
+          free -h
+          echo "Disk:"
+          df -h /
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          sudo apt-get update -qq
           sudo apt-get install --no-install-recommends -y \
             bc bison build-essential cpio curl flex git libelf-dev libncurses-dev \
             libssl-dev python-is-python3 python3 rsync unzip zip zlib1g-dev
 
+      - name: Validate build scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/build.sh
+          bash -n scripts/configure-kernel.sh
+          bash -n scripts/setup-toolchain.sh
+          bash -n scripts/package-kernel.sh
+          bash -n scripts/package-anykernel3.sh
+          git diff --check
+
+      - name: Cache Clang and GCC toolchains
+        if: ${{ inputs.cache_toolchain }}
+        uses: actions/cache@v4
+        with:
+          path: .toolchains
+          key: ${{ runner.os }}-guamp-toolchains-${{ hashFiles('scripts/setup-toolchain.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-guamp-toolchains-
+
       - name: Build kernel
-        run: bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT" "$BUILD_OUTPUT"
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Selected root: $ROOT_IMPLEMENTATION"
+          echo "Build variant: $BUILD_VARIANT"
+          echo "Requested output: $BUILD_OUTPUT"
+          if [[ -n "$JOBS" ]]; then
+            echo "Compiler jobs: $JOBS"
+          else
+            echo "Compiler jobs: automatic ($(nproc))"
+          fi
+          bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT" "$BUILD_OUTPUT"
+
+      - name: Write build summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## guamp kernel build"
+            echo ""
+            echo "- Root implementation: $ROOT_IMPLEMENTATION"
+            echo "- Build variant: $BUILD_VARIANT"
+            echo "- Requested output: $BUILD_OUTPUT"
+            echo "- Compiler jobs: ${JOBS:-automatic ($(nproc))}"
+            echo "- Commit: $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload kernel artifacts and build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: guamp-${{ inputs.root_implementation == 'SukiSU Ultra' && 'SukiSU' || inputs.root_implementation }}-build
+          name: guamp-${{ inputs.root_implementation == 'SukiSU Ultra' && 'SukiSU' || inputs.root_implementation }}-${{ inputs.build_variant }}-${{ inputs.build_output }}-build
           path: .build/artifacts/${{ inputs.root_implementation == 'SukiSU Ultra' && 'SukiSU' || inputs.root_implementation }}/
           if-no-files-found: warn
           retention-days: 14
