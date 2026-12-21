@@ -16,20 +16,31 @@ on:
         required: true
         type: choice
         options:
-          - standard
-          - debug
-        default: standard
+          - Standard
+          - Debug
+        default: Standard
+      build_output:
+        description: Requested build output (boot.img requires a verified stock image and is currently disabled)
+        required: true
+        type: choice
+        options:
+          - Kernel only
+          - AnyKernel3
+          - boot.img
+          - Both
+        default: AnyKernel3
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: guamp / ${{ inputs.root_implementation }} / ${{ inputs.build_variant }}
+    name: guamp / ${{ inputs.root_implementation }} / ${{ inputs.build_variant }} / ${{ inputs.build_output }}
     runs-on: ubuntu-22.04
     env:
       ROOT_IMPLEMENTATION: ${{ inputs.root_implementation == 'SukiSU Ultra' && 'SukiSU' || inputs.root_implementation }}
       BUILD_VARIANT: ${{ inputs.build_variant }}
+      BUILD_OUTPUT: ${{ inputs.build_output }}
     steps:
       - name: Check out kernel source
         uses: actions/checkout@v4
@@ -39,10 +50,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             bc bison build-essential cpio curl flex git libelf-dev libncurses-dev \
-            libssl-dev python3 rsync unzip zip zlib1g-dev
+            libssl-dev python-is-python3 python3 rsync unzip zip zlib1g-dev
 
       - name: Build kernel
-        run: bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT"
+        run: bash scripts/build.sh "$ROOT_IMPLEMENTATION" "$BUILD_VARIANT" "$BUILD_OUTPUT"
 
       - name: Upload kernel artifacts and build log
         if: always()
